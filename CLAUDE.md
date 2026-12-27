@@ -28,6 +28,8 @@ ruff, ruff format and ty must all pass before work is done.
   admin login.
 - `k8s/config.yaml`: PVC, single-replica Deployment, Service, and the CronJob that POSTs `/api/run`.
   `k8s/deploy.sh <image repository>` builds, pushes, creates the Secret from `.env`, and applies it.
+  It also runs standalone (`curl | bash`), cloning the repo first, so it can't rely on `$0` or stdin.
+  Without a `.env` it keeps the cluster's existing Secret, or generates a login on a first install.
 - `tests/test_jobs.py`: the `db` fixture points `DB_PATH` at a temp file and runs `init_db()`.
 
 ## Database
