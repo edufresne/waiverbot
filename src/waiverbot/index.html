@@ -228,7 +228,8 @@
     function runResult(r) {
       if (!r.ok) return "Failed: " + r.error;
       if (r.baseline) return "Saved the starting snapshot";
-      if (!r.changes) return "No changes";
+      if (!r.changes && !r.notified) return "No changes";
+      if (!r.changes) return `No new changes, ${r.notified} pending sent to Discord`;
       return `${r.changes} ${r.changes === 1 ? "change" : "changes"}, ${r.notified} sent to Discord`;
     }
 
@@ -309,7 +310,17 @@
     form.addEventListener("submit", (e) => {
       e.preventDefault();
       busy(e.submitter, "Saving settings…", async () => {
-        settings = await api("/settings", { method: "PUT", body: formBody() });
+        const save = (query = "") => api("/settings" + query, { method: "PUT", body: formBody() });
+        try {
+          settings = await save();
+        } catch (err) {
+          if (err.status !== 409) throw err;
+          if (!confirm(`${err.message}.\n\nSend them there? To send them to the old channel instead, cancel, reload the page and use Run now first.`)) {
+            say("Settings not saved.");
+            return;
+          }
+          settings = await save("?move_pending=true");
+        }
         summarize();
         say("Settings saved.");
       });

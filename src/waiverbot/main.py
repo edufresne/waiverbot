@@ -1,7 +1,12 @@
+import os
+import secrets
 import threading
+from base64 import b64encode
 from contextlib import asynccontextmanager
+from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi.responses import FileResponse
 from sqlalchemy import select
 
 from waiverbot import jobs
@@ -12,11 +17,30 @@ _run_lock = threading.Lock()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if not os.getenv("ADMIN_PASSWORD"):
+        raise RuntimeError("Set ADMIN_PASSWORD; it protects the admin page and API")
     init_db()
     yield
 
 
 app = FastAPI(title="waiverbot", lifespan=lifespan)
+
+
+# Middleware rather than a route dependency, so it also covers /docs and /openapi.json.
+@app.middleware("http")
+async def require_login(request: Request, call_next):
+    login = f"{os.getenv('ADMIN_USER', 'admin')}:{os.environ['ADMIN_PASSWORD']}"
+    expected = b"Basic " + b64encode(login.encode())
+    given = request.headers.get("authorization", "").encode()
+    if not secrets.compare_digest(given, expected):
+        challenge = 'Basic realm="waiverbot", charset="UTF-8"'
+        return Response(status_code=401, headers={"WWW-Authenticate": challenge})
+    return await call_next(request)
+
+
+@app.get("/", include_in_schema=False)
+def admin_page():
+    return FileResponse(Path(__file__).with_name("index.html"))
 
 
 @app.post("/api/run")
@@ -76,6 +100,11 @@ def read_settings() -> jobs.Settings:
 
 
 @app.put("/api/settings")
-def update_settings(s: jobs.Settings) -> jobs.Settings:
+def update_settings(s: jobs.Settings, move_pending: bool = False) -> jobs.Settings:
+    # Unsent alerts can name private leagues, so don't silently send them to a new channel.
+    if not move_pending and (n := jobs.pending_for_other_webhook(s)):
+        raise HTTPException(
+            409, f"Alerts not sent yet that would go to the new webhook: {n}"
+        )
     jobs.save_settings(s)
     return s

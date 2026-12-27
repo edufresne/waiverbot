@@ -6,7 +6,7 @@ from datetime import date
 
 import httpx
 from pydantic import BaseModel, Field, field_validator
-from sqlalchemy import delete, insert, select, update
+from sqlalchemy import delete, func, insert, select, update
 
 from waiverbot.db import Change, Player, Setting, connect
 
@@ -65,6 +65,15 @@ def save_settings(settings: Settings) -> None:
     with connect() as s:
         for key, value in settings.model_dump().items():
             s.merge(Setting(key=key, value=str(value)))
+
+
+def pending_for_other_webhook(settings: Settings) -> int:
+    """How many unsent alerts saving these settings would redirect to a different webhook."""
+    url = settings.discord_webhook_url
+    if not url or url == get_settings().discord_webhook_url:
+        return 0
+    with connect() as s:
+        return s.scalar(select(func.count(Change.id)).where(~Change.notified)) or 0
 
 
 def sleeper_get(path: str):
@@ -233,7 +242,9 @@ def send_discord(url: str, content: str) -> None:
 
 def alert_text(name, position, old, new, details=None) -> str:
     line = f"**{name}** ({position}): {old} → {new}"
-    return f"{line}\n> {details}" if details else line
+    text = f"{line}\n> {details}" if details else line
+    # Discord rejects longer messages, and one rejected alert would block all later ones.
+    return text if len(text) <= DISCORD_LIMIT else text[: DISCORD_LIMIT - 1] + "…"
 
 
 # Made-up players and leagues, so a test alert can't be mistaken for a real move.

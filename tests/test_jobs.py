@@ -11,6 +11,8 @@ from waiverbot import jobs
 from waiverbot.db import Change, Player, connect, init_db
 from waiverbot.main import app
 
+AUTH = ("admin", "alpha:béta")  # a colon and non-ASCII must both work
+
 
 def player(pid="1", team="KC", position="RB", dcp="RB", order=2, name="Joe Back"):
     return {
@@ -29,6 +31,8 @@ def db(tmp_path, monkeypatch):
     monkeypatch.setenv("DB_PATH", str(tmp_path / "test.db"))
     # Keep runs off the network: no next game or projections unless a test sets them.
     monkeypatch.setattr(jobs, "fetch_outlook", lambda teams, positions: ({}, {}))
+    monkeypatch.setenv("ADMIN_USER", "admin")
+    monkeypatch.setenv("ADMIN_PASSWORD", AUTH[1])
     init_db()
 
 
@@ -176,8 +180,61 @@ def test_send_discord_waits_out_rate_limit(monkeypatch):
     assert slept == [0.5]
 
 
+@pytest.mark.parametrize(
+    "path", ["/", "/api/settings", "/docs", "/openapi.json", "/nope"]
+)
+def test_everything_needs_the_full_password(db, path):
+    with TestClient(app) as client:
+        r = client.get(path)
+        assert r.status_code == 401
+        assert r.headers["www-authenticate"].startswith("Basic ")
+        assert client.get(path, auth=("admin", "alpha")).status_code == 401
+        assert client.get(path, auth=("root", AUTH[1])).status_code == 401
+        assert client.get(path, auth=AUTH).status_code == (
+            404 if path == "/nope" else 200
+        )
+
+
+@pytest.mark.parametrize("password", [None, ""])
+def test_refuses_to_start_without_a_password(db, monkeypatch, password):
+    if password is None:
+        monkeypatch.delenv("ADMIN_PASSWORD")
+    else:
+        monkeypatch.setenv("ADMIN_PASSWORD", password)
+    with pytest.raises(RuntimeError, match="ADMIN_PASSWORD"), TestClient(app):
+        pass
+
+
+def test_changing_webhook_with_unsent_alerts_needs_confirmation(db):
+    old, new = (f"https://discord.com/api/webhooks/{i}/x" for i in (1, 2))
+    jobs.save_settings(jobs.Settings(discord_webhook_url=old))
+    with connect() as s:
+        s.add(Change(player_id="1", name="P", position="RB", old="a", new="b"))
+    with TestClient(app) as client:
+        client.auth = AUTH
+
+        def save(url, **params):
+            body = {"discord_webhook_url": url}
+            return client.put("/api/settings", json=body, params=params).status_code
+
+        assert save(old) == 200  # same channel
+        assert save(new) == 409
+        assert jobs.get_settings().discord_webhook_url == old
+        assert save("") == 200  # pausing sends nothing
+        assert save(new) == 409  # and isn't a way around the check
+        assert save(new, move_pending=True) == 200
+        assert jobs.get_settings().discord_webhook_url == new
+
+
+def test_oversized_alert_is_cut_to_discords_limit():
+    text = jobs.alert_text("Joe Back", "RB", "KC RB2", "KC RB1", "x" * 3000)
+    assert len(text) == jobs.DISCORD_LIMIT
+    assert text.startswith("**Joe Back** (RB): KC RB2 → KC RB1\n> xxx")
+
+
 def test_settings_api_rejects_non_discord_webhook(db):
     with TestClient(app) as client:
+        client.auth = AUTH
         r = client.put(
             "/api/settings",
             json={
@@ -204,6 +261,7 @@ def test_runs_are_logged_with_result_or_error(db, monkeypatch):
     snapshots = iter([{"1": player()}])
     monkeypatch.setattr(jobs, "fetch_players", lambda: next(snapshots))
     with TestClient(app, raise_server_exceptions=False) as client:
+        client.auth = AUTH
         assert client.post("/api/run").status_code == 200
         assert client.post("/api/run").status_code == 500  # snapshots exhausted
         runs = client.get("/api/runs").json()
@@ -220,6 +278,7 @@ def test_test_alert_uses_real_layout_and_hides_url_on_failure(db, monkeypatch):
     real_send = jobs.send_discord
     monkeypatch.setattr(jobs, "send_discord", lambda u, content: sent.append(content))
     with TestClient(app) as client:
+        client.auth = AUTH
         assert client.post("/api/test-webhook", json=body).status_code == 200
         assert sent[0].splitlines()[1:3] == [
             "**Sam Sample** (RB): KC RB2 → KC RB1",

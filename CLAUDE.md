@@ -10,7 +10,7 @@ uv sync
 uv run pytest
 uv run ruff check --fix . && uv run ruff format .   # import sorting is enabled (ruff "I")
 uv run ty check
-uv run uvicorn waiverbot.main:app --reload           # :8000, DB at ./waiverbot.db
+ADMIN_PASSWORD=dev uv run uvicorn waiverbot.main:app --reload   # :8000, DB at ./waiverbot.db
 docker compose up -d --build                         # needs .env (copy .env.example)
 ```
 
@@ -20,11 +20,11 @@ ruff, ruff format and ty must all pass before work is done.
 
 - `src/waiverbot/db.py`: SQLAlchemy models (`Player`, `Change`, `Setting`), `connect()`, `init_db()`.
 - `src/waiverbot/jobs.py`: `Settings` model, Sleeper fetch, `detect_changes`, Discord send, `run()`.
-- `src/waiverbot/main.py`: HTTP endpoints under `/api` (run, changes, runs, settings, test-webhook).
+- `src/waiverbot/main.py`: basic auth, the admin page at `/`, and HTTP endpoints under `/api`
+  (run, changes, runs, settings, test-webhook).
   Every `/api/run` is logged to the `runs` table, success or failure.
-- `ui/index.html`: single-file admin page, served by nginx.
-- `proxy/nginx.conf`: basic auth + `/api` reverse proxy. The only service exposed to the host.
-- `docker-compose.yml`: `api`, `proxy`, `cron` (wget POSTs `/api/run` on `CRON_SCHEDULE`).
+- `src/waiverbot/index.html`: single-file admin page, served by FastAPI.
+- `docker-compose.yml`: `api`, `cron` (wget POSTs `/api/run` on `CRON_SCHEDULE`).
 - `tests/test_jobs.py`: the `db` fixture points `DB_PATH` at a temp file and runs `init_db()`.
 
 ## Database
@@ -48,7 +48,9 @@ ruff, ruff format and ty must all pass before work is done.
   landing within the top `max_depth` of their slot. Demotions and same-depth team moves are skipped.
 - Changes are stored with `notified=False` first and marked sent only after Discord accepts
   them, so failed sends retry on the next run. Alerts are packed into messages of at most
-  2000 characters (Discord's limit).
+  2000 characters (Discord's limit), and `alert_text` truncates any single alert to fit.
+- Saving a different webhook while alerts are unsent returns 409 unless `?move_pending=true`;
+  the admin page asks first. Pending alerts must not silently go to another channel.
 - When a run finds moves, `enrich` looks up `sleeper_username`'s leagues for the current
   season, keeps only `in_season`/`post_season` ones (pre-draft rosters are empty, so everyone
   would look free), and drops players rostered in every one of them. Username set but no
@@ -66,8 +68,9 @@ ruff, ruff format and ty must all pass before work is done.
 - `/api/run` is guarded by a non-blocking lock and returns 409 if a run is already going.
 - Sleeper asks that `/players/nfl` be pulled sparingly, so don't schedule cron more often
   than every few hours.
-- The cron container calls the API directly on the internal network, bypassing proxy auth.
-  Never publish the `api` port to the host. The proxy binds to `127.0.0.1` only.
+- Every request needs basic auth (`ADMIN_USER`/`ADMIN_PASSWORD`), including cron's and `/docs`.
+  It's middleware so new routes are covered, and the app refuses to start without a password.
+- The `api` port is published on `127.0.0.1` only, because basic auth over HTTP is plain text.
 
 ## Local environment gotcha
 
