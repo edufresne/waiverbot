@@ -1,0 +1,37 @@
+name: waiverbot
+
+services:
+  app:
+    image: ghcr.io/edufresne/waiverbot:latest # published by .github/workflows/publish.yml
+    platform: linux/amd64 # the only one published; without this, Apple silicon refuses to pull it
+    env_file: .env
+    ports:
+      - 127.0.0.1:8080:8000 # basic auth over HTTP is plain text, so never publish it wider
+    volumes:
+      - data:/data
+    healthcheck: # a TCP check, because every HTTP route needs a login
+      test: [CMD, python, -c, "import socket; socket.create_connection(('127.0.0.1', 8000), 2)"]
+      interval: 5s
+      timeout: 5s
+      retries: 6
+    restart: unless-stopped
+
+  scheduler:
+    image: curlimages/curl:8.11.1
+    env_file: .env
+    depends_on: [app]
+    init: true # lets the shell loop stop promptly
+    # Sleeps to the next 00/06/12/18:00 UTC, so restarts never trigger extra Sleeper pulls.
+    command:
+      - sh
+      - -c
+      - |
+        while :; do
+          sleep $$((21600 - $$(date +%s) % 21600))
+          curl -sS --fail-with-body --retry 1 --max-time 600 -u "$${ADMIN_USER:-admin}:$$ADMIN_PASSWORD" -X POST http://app:8000/api/run
+          echo
+        done
+    restart: unless-stopped
+
+volumes:
+  data:

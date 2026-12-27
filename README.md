@@ -5,54 +5,32 @@ the new starter off waivers before your league-mates notice.
 
 ## Run it
 
+Needs Docker with Compose. This downloads `compose.yaml` into `./waiverbot`, pulls the
+published image and starts it. Rerun it from the same folder to update:
+
 ```sh
-cp .env.example .env   # set ADMIN_PASSWORD
-docker build -t waiverbot .
-docker run -d --name waiverbot --env-file .env -p 127.0.0.1:8080:8000 -v waiverbot_data:/data waiverbot
-open http://localhost:8080   # then paste your Discord webhook URL into Settings
+curl -fsSL https://raw.githubusercontent.com/edufresne/waiverbot/main/deploy.sh | bash
 ```
 
-The command publishes the port on `127.0.0.1` only, because basic auth over plain HTTP sends the
+Then open <http://localhost:8080> and paste your Discord webhook URL into Settings. The first
+install generates a login and saves it in `waiverbot/.env`. To change it, edit that file and rerun.
+From a checkout, `./deploy.sh` also runs the published image, not your local code (see [Develop](#develop)).
+
+`compose.yaml` runs two containers: the app, and a scheduler that calls `/api/run` every 6 hours
+(00:00, 06:00, 12:00 and 18:00 UTC). Don't make it more frequent: Sleeper asks that its player list
+be pulled sparingly. To check now, use "Run now" on the admin page.
+
+The port is published on `127.0.0.1` only, because basic auth over plain HTTP sends the
 password in the clear. To reach it from another machine, put it behind HTTPS (for example
 Caddy or Tailscale) rather than opening the port.
 
-SQLite lives in the `waiverbot_data` volume at `/data/waiverbot.db`. Run only one container at
-a time against it.
-
-The image doesn't schedule anything itself. Have a scheduler (cron, a Kubernetes CronJob) call:
-
-```sh
-curl -fsS -u "$ADMIN_USER:$ADMIN_PASSWORD" -X POST http://localhost:8080/api/run
-```
-
-Every 6 hours is plenty: Sleeper asks that its player list be pulled sparingly.
-
-## Deploy to Kubernetes
-
-Needs `git`, `docker`, `kubectl` and a running [kind](https://kind.sigs.k8s.io) cluster
-(`kind create cluster` makes one and points `kubectl` at it). This clones the repo into
-`./waiverbot`, builds the image locally, loads it into kind and deploys it; no registry needed.
-Rerun it from the same folder to update:
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/edufresne/waiverbot/main/k8s/deploy.sh | bash
-```
-
-The first install generates a login and saves it in `waiverbot/.env`. To change it, edit that file
-and rerun. From a checkout, `k8s/deploy.sh` deploys the code as it is there.
-
-```sh
-kubectl port-forward svc/waiverbot 8080:8000      # then open http://localhost:8080
-kubectl create job --from=cronjob/waiverbot-run waiverbot-run-now   # trigger a check now
-```
-
-`k8s/config.yaml` holds one pod with a volume for SQLite, a cluster-internal service, and a CronJob
-that calls `/api/run` every 6 hours. The login is stored as a Secret made from `.env`.
-`kubectl delete -f k8s/config.yaml` also deletes the volume, and the database with it.
+SQLite lives in the `waiverbot_data` volume at `/data/waiverbot.db`. Run only one app container at
+a time against it. `docker compose down` keeps the volume; `docker compose down -v` deletes it, and
+the database with it.
 
 ## How it works
 
-- One container (FastAPI on uvicorn) serves the admin page and API behind HTTP basic auth.
+- The app container (FastAPI on uvicorn) serves the admin page and API behind HTTP basic auth.
 - Each `POST /api/run` pulls `https://api.sleeper.app/v1/players/nfl`, diffs each player's
   team / depth chart slot / depth order against the last snapshot in SQLite, records
   changes, and sends any un-sent changes to the Discord webhook.
@@ -74,9 +52,14 @@ that calls `/api/run` every 6 hours. The login is stored as a Secret made from `
 ### Docker
 
 ```sh
-docker rm -f waiverbot      # then build and run again (see above) after code or UI changes
-docker logs -f waiverbot    # follow logs
+# build and run local code (needs a .env, see .env.example)
+docker build --platform linux/amd64 -t ghcr.io/edufresne/waiverbot:latest . && docker compose up -d
+docker compose logs -f      # follow logs
+./deploy.sh                 # go back to the published image
 ```
+
+Every push to `main` builds the image for Linux amd64 and publishes it to
+`ghcr.io/edufresne/waiverbot:latest` (`.github/workflows/publish.yml`).
 
 ### Local
 
