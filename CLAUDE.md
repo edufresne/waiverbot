@@ -24,8 +24,10 @@ ruff, ruff format and ty must all pass before work is done.
   (run, changes, runs, settings, test-webhook).
   Every `/api/run` is logged to the `runs` table, success or failure.
 - `src/waiverbot/index.html`: single-file admin page, served by FastAPI.
-- `Dockerfile`: the only deployment artifact. Scheduling is external (a Kubernetes CronJob is
-  planned): something must POST `/api/run` with the admin login.
+- `Dockerfile`: the app image. Scheduling is external: something must POST `/api/run` with the
+  admin login.
+- `k8s/config.yaml`: PVC, single-replica Deployment, Service, and the CronJob that POSTs `/api/run`.
+  `k8s/deploy.sh <image repository>` builds, pushes, creates the Secret from `.env`, and applies it.
 - `tests/test_jobs.py`: the `db` fixture points `DB_PATH` at a temp file and runs `init_db()`.
 
 ## Database
