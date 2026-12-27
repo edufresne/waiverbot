@@ -45,7 +45,7 @@ def admin_page():
 
 @app.post("/api/run")
 def run_now():
-    # Cron and the "Run now" button can collide; one run at a time.
+    # A scheduled run and the "Run now" button can collide; one run at a time.
     if not _run_lock.acquire(blocking=False):
         raise HTTPException(409, "A run is already in progress")
     try:

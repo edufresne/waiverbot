@@ -11,7 +11,7 @@ uv run pytest
 uv run ruff check --fix . && uv run ruff format .   # import sorting is enabled (ruff "I")
 uv run ty check
 ADMIN_PASSWORD=dev uv run uvicorn waiverbot.main:app --reload   # :8000, DB at ./waiverbot.db
-docker compose up -d --build                         # needs .env (copy .env.example)
+docker build -t waiverbot .                          # run command is in README.md
 ```
 
 ruff, ruff format and ty must all pass before work is done.
@@ -24,7 +24,8 @@ ruff, ruff format and ty must all pass before work is done.
   (run, changes, runs, settings, test-webhook).
   Every `/api/run` is logged to the `runs` table, success or failure.
 - `src/waiverbot/index.html`: single-file admin page, served by FastAPI.
-- `docker-compose.yml`: `api`, `cron` (wget POSTs `/api/run` on `CRON_SCHEDULE`).
+- `Dockerfile`: the only deployment artifact. Scheduling is external (a Kubernetes CronJob is
+  planned): something must POST `/api/run` with the admin login.
 - `tests/test_jobs.py`: the `db` fixture points `DB_PATH` at a temp file and runs `init_db()`.
 
 ## Database
@@ -66,11 +67,11 @@ ruff, ruff format and ty must all pass before work is done.
   raises its own message instead of `raise_for_status()`.
 - `discord_webhook_url` must match a Discord webhook URL (SSRF guard: the server POSTs to it).
 - `/api/run` is guarded by a non-blocking lock and returns 409 if a run is already going.
-- Sleeper asks that `/players/nfl` be pulled sparingly, so don't schedule cron more often
+- Sleeper asks that `/players/nfl` be pulled sparingly, so don't schedule runs more often
   than every few hours.
-- Every request needs basic auth (`ADMIN_USER`/`ADMIN_PASSWORD`), including cron's and `/docs`.
+- Every request needs basic auth (`ADMIN_USER`/`ADMIN_PASSWORD`), including the scheduler's and `/docs`.
   It's middleware so new routes are covered, and the app refuses to start without a password.
-- The `api` port is published on `127.0.0.1` only, because basic auth over HTTP is plain text.
+- Publish the port on `127.0.0.1` only (or put HTTPS in front), because basic auth over HTTP is plain text.
 
 ## Local environment gotcha
 

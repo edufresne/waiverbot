@@ -7,20 +7,30 @@ the new starter off waivers before your league-mates notice.
 
 ```sh
 cp .env.example .env   # set ADMIN_PASSWORD
-docker compose up -d --build
+docker build -t waiverbot .
+docker run -d --name waiverbot --env-file .env -p 127.0.0.1:8080:8000 -v waiverbot_data:/data waiverbot
 open http://localhost:8080   # then paste your Discord webhook URL into Settings
 ```
 
-The admin page listens on `127.0.0.1` only, because basic auth over plain HTTP sends the
+The command publishes the port on `127.0.0.1` only, because basic auth over plain HTTP sends the
 password in the clear. To reach it from another machine, put it behind HTTPS (for example
 Caddy or Tailscale) rather than opening the port.
 
-SQLite lives in the `data` volume at `/data/waiverbot.db`.
+SQLite lives in the `waiverbot_data` volume at `/data/waiverbot.db`. Run only one container at
+a time against it.
+
+The image doesn't schedule anything itself. Have a scheduler (cron, a Kubernetes CronJob) call:
+
+```sh
+curl -fsS -u "$ADMIN_USER:$ADMIN_PASSWORD" -X POST http://localhost:8080/api/run
+```
+
+Every 6 hours is plenty: Sleeper asks that its player list be pulled sparingly.
 
 ## How it works
 
-- **cron** container calls `POST /api/run` on a schedule (`CRON_SCHEDULE`, UTC).
-- **api** (FastAPI on uvicorn) serves the admin page and API behind HTTP basic auth. Each run pulls `https://api.sleeper.app/v1/players/nfl`, diffs each player's
+- One container (FastAPI on uvicorn) serves the admin page and API behind HTTP basic auth.
+- Each `POST /api/run` pulls `https://api.sleeper.app/v1/players/nfl`, diffs each player's
   team / depth chart slot / depth order against the last snapshot in SQLite, records
   changes, and sends any un-sent changes to the Discord webhook.
   - The first run only saves a baseline snapshot.
@@ -41,9 +51,8 @@ SQLite lives in the `data` volume at `/data/waiverbot.db`.
 ### Docker
 
 ```sh
-docker compose up -d --build api       # rebuild after code or UI changes
-docker compose logs -f api             # follow API logs (cron runs show up here too)
-curl -u admin -X POST http://localhost:8080/api/run   # trigger a run (asks for the password)
+docker rm -f waiverbot      # then build and run again (see above) after code or UI changes
+docker logs -f waiverbot    # follow logs
 ```
 
 ### Local
