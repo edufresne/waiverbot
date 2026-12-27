@@ -29,11 +29,18 @@ Every 6 hours is plenty: Sleeper asks that its player list be pulled sparingly.
 
 ## Deploy to Kubernetes
 
-Needs `kubectl` pointed at your cluster, a filled-in `.env`, and an image registry you're logged in
-to and the cluster can pull from.
+Needs `git`, `docker`, `kubectl` pointed at your cluster, and an image registry you're logged in to
+and the cluster can pull from. This clones the repo into `./waiverbot`, then builds, pushes and
+deploys it. Rerun it from the same folder to update:
 
 ```sh
-k8s/deploy.sh ghcr.io/you/waiverbot               # build, push, deploy; rerun to update
+curl -fsSL https://raw.githubusercontent.com/edufresne/waiverbot/main/k8s/deploy.sh | bash -s -- ghcr.io/you/waiverbot
+```
+
+The first install generates a login and saves it in `waiverbot/.env`. To change it, edit that file
+and rerun. From a checkout, `k8s/deploy.sh ghcr.io/you/waiverbot` deploys the code as it is there.
+
+```sh
 kubectl port-forward svc/waiverbot 8080:8000      # then open http://localhost:8080
 kubectl create job --from=cronjob/waiverbot-run waiverbot-run-now   # trigger a check now
 ```
