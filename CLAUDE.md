@@ -26,7 +26,9 @@ ruff, ruff format and ty must all pass before work is done.
 - `src/waiverbot/index.html`: single-file admin page, served by FastAPI.
 - `Dockerfile`: the app image. It doesn't schedule anything itself.
 - `.github/workflows/publish.yml`: on push to `main`, publishes the image (linux/amd64 only) to
-  `ghcr.io/edufresne/waiverbot:latest`.
+  `ghcr.io/edufresne/waiverbot:latest`; on a semver git tag push (`1.2.3`, no `v`),
+  to the same name with that tag instead of `latest`.
+- `.github/workflows/checks.yml`: on pull requests, runs ruff check, ruff format --check, ty and pytest.
 - `compose.yaml`: the app (published image, port, `/data` volume) and a `scheduler` container that POSTs `/api/run`
   with the admin login every 6 hours. The volume must stay named `waiverbot_data`: it holds the database.
 - `deploy.sh`: runs `docker compose up --pull always`, generating a login in `.env` if there is none.
