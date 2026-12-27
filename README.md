@@ -27,6 +27,21 @@ curl -fsS -u "$ADMIN_USER:$ADMIN_PASSWORD" -X POST http://localhost:8080/api/run
 
 Every 6 hours is plenty: Sleeper asks that its player list be pulled sparingly.
 
+## Deploy to Kubernetes
+
+Needs `kubectl` pointed at your cluster, a filled-in `.env`, and an image registry you're logged in
+to and the cluster can pull from.
+
+```sh
+k8s/deploy.sh ghcr.io/you/waiverbot               # build, push, deploy; rerun to update
+kubectl port-forward svc/waiverbot 8080:8000      # then open http://localhost:8080
+kubectl create job --from=cronjob/waiverbot-run waiverbot-run-now   # trigger a check now
+```
+
+`k8s/config.yaml` holds one pod with a volume for SQLite, a cluster-internal service, and a CronJob
+that calls `/api/run` every 6 hours. The login is stored as a Secret made from `.env`.
+`kubectl delete -f k8s/config.yaml` also deletes the volume, and the database with it.
+
 ## How it works
 
 - One container (FastAPI on uvicorn) serves the admin page and API behind HTTP basic auth.
