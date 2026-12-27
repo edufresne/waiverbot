@@ -1,7 +1,0 @@
-.venv
-.git
-*.db
-.env
-ui
-proxy
-tests
