@@ -11,7 +11,7 @@ uv run pytest
 uv run ruff check --fix . && uv run ruff format .   # import sorting is enabled (ruff "I")
 uv run ty check
 ADMIN_PASSWORD=dev uv run uvicorn waiverbot.main:app --reload   # :8000, DB at ./waiverbot.db
-docker build -t waiverbot .                          # run command is in README.md
+./deploy.sh                                          # run the published image with Docker Compose, :8080
 ```
 
 ruff, ruff format and ty must all pass before work is done.
@@ -24,13 +24,13 @@ ruff, ruff format and ty must all pass before work is done.
   (run, changes, runs, settings, test-webhook).
   Every `/api/run` is logged to the `runs` table, success or failure.
 - `src/waiverbot/index.html`: single-file admin page, served by FastAPI.
-- `Dockerfile`: the app image. Scheduling is external: something must POST `/api/run` with the
-  admin login.
-- `k8s/config.yaml`: PVC, single-replica Deployment, Service, and the CronJob that POSTs `/api/run`.
-  `k8s/deploy.sh` builds a local image, loads it into the current context's kind cluster (it refuses
-  other contexts), creates the Secret from `.env`, and applies it. Nothing is pushed to a registry.
-  It also runs standalone (`curl | bash`), cloning the repo first, so it can't rely on `$0` or stdin.
-  Without a `.env` it keeps the cluster's existing Secret, or generates a login on a first install.
+- `Dockerfile`: the app image. It doesn't schedule anything itself.
+- `.github/workflows/publish.yml`: on push to `main`, publishes the image (linux/amd64 only) to
+  `ghcr.io/edufresne/waiverbot:latest`.
+- `compose.yaml`: the app (published image, port, `/data` volume) and a `scheduler` container that POSTs `/api/run`
+  with the admin login every 6 hours. The volume must stay named `waiverbot_data`: it holds the database.
+- `deploy.sh`: runs `docker compose up --pull always`, generating a login in `.env` if there is none.
+  It also runs standalone (`curl | bash`), downloading only `compose.yaml` into `./waiverbot`, so it can't rely on `$0` or stdin.
 - `tests/test_jobs.py`: the `db` fixture points `DB_PATH` at a temp file and runs `init_db()`.
 
 ## Database
