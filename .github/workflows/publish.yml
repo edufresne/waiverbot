@@ -3,8 +3,9 @@ name: Publish image
 on:
   push:
     branches: [main]
+    tags: ['[0-9]+.[0-9]+.[0-9]+', '[0-9]+.[0-9]+.[0-9]+-*'] # semver without a v: 1.2.3, 1.2.3-rc.1
 
-concurrency: publish # one at a time, so an older build can't overwrite a newer :latest
+concurrency: publish-${{ github.ref }} # one at a time per ref, so an older build can't overwrite a newer :latest
 
 permissions:
   contents: read
@@ -24,4 +25,4 @@ jobs:
         with:
           context: .
           push: true
-          tags: ghcr.io/edufresne/waiverbot:latest
+          tags: ghcr.io/edufresne/waiverbot:${{ github.ref_type == 'tag' && github.ref_name || 'latest' }}

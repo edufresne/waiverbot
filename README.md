@@ -59,7 +59,13 @@ docker compose logs -f      # follow logs
 ```
 
 Every push to `main` builds the image for Linux amd64 and publishes it to
-`ghcr.io/edufresne/waiverbot:latest` (`.github/workflows/publish.yml`).
+`ghcr.io/edufresne/waiverbot:latest` (`.github/workflows/publish.yml`). Pushing a
+semantic version git tag (`1.2.3` or `1.2.3-rc.1`, no `v` prefix) publishes an image with the same
+tag, without moving `latest`:
+
+```sh
+git tag 0.1.0 && git push origin 0.1.0   # publishes ghcr.io/edufresne/waiverbot:0.1.0
+```
 
 ### Local
 
