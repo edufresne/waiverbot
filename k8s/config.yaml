@@ -28,7 +28,7 @@ spec:
         fsGroup: 1000 # lets the image's non-root user write to the volume
       containers:
         - name: waiverbot
-          image: waiverbot # deploy.sh fills in the registry and tag
+          image: waiverbot # deploy.sh fills in the tag
           envFrom:
             - secretRef:
                 name: waiverbot
