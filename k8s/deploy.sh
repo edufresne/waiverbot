@@ -1,9 +1,15 @@
 #!/usr/bin/env bash
-# Build, push and deploy to the current kubectl context.
-# Usage: k8s/deploy.sh <image repository>, e.g. k8s/deploy.sh ghcr.io/you/waiverbot
+# Build the image locally, load it into kind and deploy to the current kubectl context.
+# Usage: k8s/deploy.sh
 # Outside a checkout (e.g. piped from curl) it first clones the repo into ./waiverbot, or updates it.
 set -euo pipefail
-: "${1:?usage: deploy.sh <image repository>}"
+
+# Other clusters can't see a local image, and replacing a running pod there would take it down.
+context=$(kubectl config current-context)
+if [[ $context != kind-* ]]; then
+  echo "Current kubectl context '$context' is not a kind cluster" >&2
+  exit 1
+fi
 
 root="$(dirname "${BASH_SOURCE[0]:-}")/.."
 if [ -f "$root/k8s/config.yaml" ]; then
@@ -18,13 +24,11 @@ else
 fi
 
 # A new tag each time makes Kubernetes restart the pod, which also picks up .env changes.
-image="$1:$(date +%Y%m%d%H%M%S)"
-echo "Deploying $image to $(kubectl config current-context)"
+image="waiverbot:$(date +%Y%m%d%H%M%S)"
+echo "Deploying $image to $context"
 
-# shortcut: builds for the first node's CPU type, use a multi-arch build if nodes differ
-arch=$(kubectl get nodes -o jsonpath='{.items[0].status.nodeInfo.architecture}')
-docker build --platform "linux/$arch" -t "$image" .
-docker push "$image"
+docker build -t "$image" .
+kind load docker-image "$image" --name "${context#kind-}"
 
 # No .env: keep the login already in the cluster, or generate one on a first install.
 if [ ! -f .env ] && [ -z "$(kubectl get secret waiverbot --ignore-not-found -o name)" ]; then
